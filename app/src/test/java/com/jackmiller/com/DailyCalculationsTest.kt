@@ -11,7 +11,13 @@ class DailyCalculationsTest {
     @Test fun calculatesSleepAcrossMidnight() {
         assertEquals(420, DailyCalculations.sleepMinutes("22:30", "05:30"))
     }
-    @Test fun rejectsNonFiniteFuelInputs() {\n        try { DailyCalculations.fuelLiters(Double.POSITIVE_INFINITY, 40.0); throw AssertionError("Expected invalid distance") } catch (_: IllegalArgumentException) { }\n    }\n    @Test fun rejectsInvalidTime() {
+    @Test fun rejectsNonFiniteFuelInputs() {
+        try {
+            DailyCalculations.fuelLiters(Double.POSITIVE_INFINITY, 40.0)
+            throw AssertionError("Expected invalid distance")
+        } catch (_: IllegalArgumentException) { }
+    }
+    @Test fun rejectsInvalidTime() {
         assertNull(DailyCalculations.sleepMinutes("25:00", "05:30"))
     }
 }
