@@ -10,6 +10,9 @@ data class RecordEntity(@PrimaryKey(autoGenerate=true) val id:Long=0,val type:St
  @Query("SELECT COALESCE(SUM(amount),0) FROM records WHERE type IN ('INCOME','TOPUP')") fun income():Flow<Long>
  @Query("SELECT COALESCE(SUM(amount),0) FROM records WHERE type IN ('EXPENSE','TRIP')") fun expense():Flow<Long>
  @Query("SELECT * FROM records WHERE dayKey=:day ORDER BY createdAt DESC") fun day(day:String):Flow<List<RecordEntity>>
+ @Query("SELECT * FROM records ORDER BY createdAt ASC") suspend fun snapshot():List<RecordEntity>
+ @Insert suspend fun addAll(rows:List<RecordEntity>)
+ @Transaction suspend fun replaceAll(rows:List<RecordEntity>) { clear(); if(rows.isNotEmpty()) addAll(rows) }
  @Insert suspend fun add(r:RecordEntity):Long
  @Delete suspend fun delete(r:RecordEntity)
  @Query("DELETE FROM records") suspend fun clear()
