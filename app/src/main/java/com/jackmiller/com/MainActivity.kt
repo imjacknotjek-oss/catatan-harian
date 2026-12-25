@@ -1,6 +1,7 @@
 package com.jackmiller.com
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,8 +51,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var start by remember{mutableStateOf("22:30")}; var end by remember{mutableStateOf("05:30")}; var theme by remember{mutableStateOf(prefs.getString("theme","Simple Elegant")?: "Simple Elegant")}
  var qris by remember{mutableStateOf(prefs.getString("qris",null))}; var info by remember{mutableStateOf("")}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u:Uri?-> if(u!=null) try{val f=File(c.filesDir,"qris-image");c.contentResolver.openInputStream(u)?.use{input->f.outputStream().use(input::copyTo)};qris=f.absolutePath;prefs.edit().putString("qris",qris).apply()}catch(_:Exception){info="Gagal menyimpan QRIS"}}
- val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){u:Uri?->if(u!=null)scope.launch{try{val json=backupJson(dao.snapshot());c.contentResolver.openOutputStream(u)?.bufferedWriter()?.use{it.write(json)};info="Backup berhasil disimpan."}catch(e:Exception){info="Backup gagal: ${e.message}"}}}
- val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u:Uri?->if(u!=null)scope.launch{try{val json=c.contentResolver.openInputStream(u)?.bufferedReader()?.use{it.readText()}?:error("File tidak dapat dibaca");val rows=parseBackup(json);dao.replaceAll(rows);info="Restore berhasil: ${rows.size} catatan dipulihkan."}catch(e:Exception){info="Restore gagal: ${e.message}"}}}
+ val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){u:Uri?->if(u!=null)scope.launch{try{val qrisData=qris?.let{path->File(path).takeIf{it.exists()}?.readBytes()?.let{bytes->Base64.encodeToString(bytes,Base64.NO_WRAP)}}?:"";val json=backupJson(dao.snapshot(),theme,efficiency,price,qrisData);c.contentResolver.openOutputStream(u)?.bufferedWriter()?.use{it.write(json)};info="Backup berhasil disimpan."}catch(e:Exception){info="Backup gagal: ${e.message}"}}}
+ val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u:Uri?->if(u!=null)scope.launch{try{val json=c.contentResolver.openInputStream(u)?.bufferedReader()?.use{it.readText()}?:error("File tidak dapat dibaca");val payload=parseBackup(json);val rows=payload.first;val settings=payload.second;dao.replaceAll(rows);theme=settings.optString("theme",theme);efficiency=settings.optString("efficiency",efficiency);price=settings.optString("price",price);prefs.edit().putString("theme",theme).putString("eff",efficiency).putString("price",price).apply();val encoded=settings.optString("qrisBase64","");if(encoded.isNotBlank()){val target=File(c.filesDir,"qris-image");target.writeBytes(Base64.decode(encoded,Base64.DEFAULT));qris=target.absolutePath;prefs.edit().putString("qris",qris).apply()}else{qris=null;prefs.edit().remove("qris").apply()};info="Restore berhasil: ${rows.size} catatan dan pengaturan dipulihkan."}catch(e:Exception){info="Restore gagal: ${e.message}"}}}
  val prayers=listOf("Subuh" to "04:35","Dzuhur" to "11:55","Ashar" to "15:20","Maghrib" to "17:55","Isya" to "19:08")
  val meals=listOf("Sarapan" to "07:00","Makan siang" to "12:30","Makan malam" to "19:00")
  val pd=today.count{it.type=="PRAYER"}; val md=today.count{it.type=="MEAL"}
@@ -116,18 +117,21 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
 @Composable private fun CheckItem(t:String,time:String,done:Boolean,onClick:()->Unit){Card(shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth().clickable{onClick()}){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(t,fontWeight=FontWeight.SemiBold);Text(time,color=Color.Gray)};Checkbox(done,{onClick()})}}}
 @Composable private fun RecordCard(r:RecordEntity){Card(shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(r.title,fontWeight=FontWeight.SemiBold);Text(r.note+" • "+SimpleDateFormat("dd MMM, HH:mm",Locale("id","ID")).format(Date(r.createdAt)),style=MaterialTheme.typography.bodySmall,color=Color.Gray)};if(r.amount>0)Text(money(r.amount),fontWeight=FontWeight.Bold,color=if(r.type=="INCOME"||r.type=="TOPUP")green else Color.Red)}}}
 
-private fun backupJson(rows:List<RecordEntity>):String {
- val root=JSONObject().put("format","catatan-harian-backup").put("version",1)
+private fun backupJson(rows:List<RecordEntity>,theme:String,efficiency:String,price:String,qrisBase64:String):String {
+ val root=JSONObject().put("format","catatan-harian-backup").put("version",2)
  val array=JSONArray()
  rows.forEach { r -> array.put(JSONObject().put("id",r.id).put("type",r.type).put("title",r.title).put("note",r.note).put("amount",r.amount).put("km",r.km).put("liters",r.liters).put("start",r.start).put("end",r.end).put("dayKey",r.dayKey).put("createdAt",r.createdAt)) }
- return root.put("records",array).toString(2)
+ val settings=JSONObject().put("theme",theme).put("efficiency",efficiency).put("price",price).put("qrisBase64",qrisBase64)
+ return root.put("settings",settings).put("records",array).toString(2)
 }
-private fun parseBackup(raw:String):List<RecordEntity> {
+private fun parseBackup(raw:String):Pair<List<RecordEntity>,JSONObject> {
  val root=JSONObject(raw)
  require(root.optString("format")=="catatan-harian-backup") { "Format backup tidak dikenal" }
  val array=root.getJSONArray("records")
- return (0 until array.length()).map { i ->
+ val rows=(0 until array.length()).map { i ->
   val o=array.getJSONObject(i)
   RecordEntity(type=o.getString("type"),title=o.getString("title"),note=o.optString("note"),amount=o.optLong("amount"),km=o.optDouble("km"),liters=o.optDouble("liters"),start=o.optString("start"),end=o.optString("end"),dayKey=o.getString("dayKey"),createdAt=o.optLong("createdAt",System.currentTimeMillis()))
  }
+ return rows to root.optJSONObject("settings").orEmptyJson()
 }
+private fun JSONObject?.orEmptyJson():JSONObject=this?:JSONObject()
