@@ -14,6 +14,7 @@ data class RecordEntity(@PrimaryKey(autoGenerate=true) val id:Long=0,val type:St
  @Insert suspend fun addAll(rows:List<RecordEntity>)
  @Transaction suspend fun replaceAll(rows:List<RecordEntity>) { clear(); if(rows.isNotEmpty()) addAll(rows) }
  @Insert suspend fun add(r:RecordEntity):Long
+ @Update suspend fun update(r:RecordEntity)
  @Delete suspend fun delete(r:RecordEntity)
  @Query("DELETE FROM records") suspend fun clear()
 }
