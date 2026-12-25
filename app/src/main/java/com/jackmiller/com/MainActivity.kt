@@ -6,6 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -45,6 +50,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var start by remember{mutableStateOf("22:30")}; var end by remember{mutableStateOf("05:30")}; var theme by remember{mutableStateOf(prefs.getString("theme","Simple Elegant")?: "Simple Elegant")}
  var qris by remember{mutableStateOf(prefs.getString("qris",null))}; var info by remember{mutableStateOf("")}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u:Uri?-> if(u!=null) try{val f=File(c.filesDir,"qris-image");c.contentResolver.openInputStream(u)?.use{input->f.outputStream().use(input::copyTo)};qris=f.absolutePath;prefs.edit().putString("qris",qris).apply()}catch(_:Exception){info="Gagal menyimpan QRIS"}}
+ val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){u:Uri?->if(u!=null)scope.launch{try{val json=backupJson(dao.snapshot());c.contentResolver.openOutputStream(u)?.bufferedWriter()?.use{it.write(json)};info="Backup berhasil disimpan."}catch(e:Exception){info="Backup gagal: ${e.message}"}}}
+ val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u:Uri?->if(u!=null)scope.launch{try{val json=c.contentResolver.openInputStream(u)?.bufferedReader()?.use{it.readText()}?:error("File tidak dapat dibaca");val rows=parseBackup(json);dao.replaceAll(rows);info="Restore berhasil: ${rows.size} catatan dipulihkan."}catch(e:Exception){info="Restore gagal: ${e.message}"}}}
  val prayers=listOf("Subuh" to "04:35","Dzuhur" to "11:55","Ashar" to "15:20","Maghrib" to "17:55","Isya" to "19:08")
  val meals=listOf("Sarapan" to "07:00","Makan siang" to "12:30","Makan malam" to "19:00")
  val pd=today.count{it.type=="PRAYER"}; val md=today.count{it.type=="MEAL"}
@@ -64,7 +71,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  item{Stat("Saldo tersedia",money(balance),orange,Modifier.fillMaxWidth())}
  item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={dlg="INCOME";amount="";note=""},modifier=Modifier.weight(1f)){Text("＋ MASUK")};Button(onClick={dlg="EXPENSE";amount="";note=""},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFD9534F))){Text("− KELUAR")}}}
  item{Text("Top Up QRIS",fontWeight=FontWeight.Bold)}
- item{Card(shape=RoundedCornerShape(22.dp)){Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(qris==null)"Unggah foto QRIS DANA Bisnis" else "QRIS tersimpan di penyimpanan aplikasi");OutlinedButton(onClick={picker.launch(arrayOf("image/*"))}){Text(if(qris==null)"Pilih foto QRIS" else "Ganti foto QRIS")};if(qris!=null)TextButton(onClick={File(qris!!).delete();qris=null;prefs.edit().remove("qris").apply()}){Text("Hapus foto")};Button(onClick={dlg="TOPUP";amount="";note=""},modifier=Modifier.fillMaxWidth()){Text("SAYA SUDAH BAYAR")};Text("Konfirmasi manual bukan bukti pembayaran otomatis. Pastikan dana benar-benar diterima sebelum menambah saldo.",style=MaterialTheme.typography.bodySmall,color=Color.Gray)}}}
+ item{Card(shape=RoundedCornerShape(22.dp)){Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(if(qris==null)"Unggah foto QRIS DANA Bisnis" else "QRIS tersimpan di penyimpanan aplikasi")
+ if(qris!=null){val bitmap=remember(qris){BitmapFactory.decodeFile(qris)?.asImageBitmap()};if(bitmap!=null)Image(bitmap=bitmap,contentDescription="QRIS pembayaran",modifier=Modifier.fillMaxWidth().heightIn(max=280.dp))else Text("File gambar QRIS tidak dapat dibuka",color=Color.Red)}
+ OutlinedButton(onClick={picker.launch(arrayOf("image/*"))}){Text(if(qris==null)"Pilih foto QRIS" else "Ganti foto QRIS")};if(qris!=null)TextButton(onClick={File(qris!!).delete();qris=null;prefs.edit().remove("qris").apply()}){Text("Hapus foto")};Button(onClick={dlg="TOPUP";amount="";note=""},modifier=Modifier.fillMaxWidth()){Text("SAYA SUDAH BAYAR")};Text("Konfirmasi manual bukan bukti pembayaran otomatis. Pastikan dana benar-benar diterima sebelum menambah saldo.",style=MaterialTheme.typography.bodySmall,color=Color.Gray)}}}
  }
  "Aktivitas"->LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(vertical=12.dp)){
  item{Text("IBADAH HARIAN",fontWeight=FontWeight.Bold,color=green)};item{Text("Sholat hari ini: $pd/5")};item{LinearProgressIndicator(progress={pd/5f},modifier=Modifier.fillMaxWidth(),color=green)}
@@ -87,7 +96,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  Text("TEMA APLIKASI",fontWeight=FontWeight.Bold);listOf("HyperOS","LineageOS","Liquid Glass","Simple Elegant").forEach{Row(verticalAlignment=Alignment.CenterVertically){RadioButton(theme==it,onClick={theme=it;prefs.edit().putString("theme",it).apply()});Text(it)}}
  Text("Mata uang: Rupiah (IDR)");Text("Konsumsi BBM dan harga bensin disimpan otomatis dari menu Aktivitas.")
  Text("Database Room tersimpan lokal dan tetap ada setelah aplikasi ditutup.")
- Button(onClick={info="Data berada di database lokal pada perangkat. Fitur ekspor file akan ditambahkan pada versi berikutnya."},modifier=Modifier.fillMaxWidth()){Text("INFO BACKUP")}
+ Button(onClick={exportBackup.launch("catatan-harian-backup.json")},modifier=Modifier.fillMaxWidth()){Text("EKSPOR BACKUP")}
+ OutlinedButton(onClick={importBackup.launch(arrayOf("application/json","text/json"))},modifier=Modifier.fillMaxWidth()){Text("RESTORE BACKUP")}
+ Text("Restore mengganti seluruh data lokal dengan isi file backup.",style=MaterialTheme.typography.bodySmall,color=Color.Gray)
  Button(onClick={dlg="CLEAR"},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color.Red)){Text("HAPUS SELURUH DATA")}
  }
  }
@@ -101,3 +112,19 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
 @Composable private fun Stat(t:String,v:String,color:Color,m:Modifier=Modifier){Card(m,shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(14.dp)){Text(t,color=Color.Gray,style=MaterialTheme.typography.labelMedium);Text(v,color=color,fontWeight=FontWeight.Bold)}}}
 @Composable private fun CheckItem(t:String,time:String,done:Boolean,onClick:()->Unit){Card(shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth().clickable{onClick()}){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(t,fontWeight=FontWeight.SemiBold);Text(time,color=Color.Gray)};Checkbox(done,{onClick()})}}}
 @Composable private fun RecordCard(r:RecordEntity){Card(shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(r.title,fontWeight=FontWeight.SemiBold);Text(r.note+" • "+SimpleDateFormat("dd MMM, HH:mm",Locale("id","ID")).format(Date(r.createdAt)),style=MaterialTheme.typography.bodySmall,color=Color.Gray)};if(r.amount>0)Text(money(r.amount),fontWeight=FontWeight.Bold,color=if(r.type=="INCOME"||r.type=="TOPUP")green else Color.Red)}}}
+
+private fun backupJson(rows:List<RecordEntity>):String {
+ val root=JSONObject().put("format","catatan-harian-backup").put("version",1)
+ val array=JSONArray()
+ rows.forEach { r -> array.put(JSONObject().put("id",r.id).put("type",r.type).put("title",r.title).put("note",r.note).put("amount",r.amount).put("km",r.km).put("liters",r.liters).put("start",r.start).put("end",r.end).put("dayKey",r.dayKey).put("createdAt",r.createdAt)) }
+ return root.put("records",array).toString(2)
+}
+private fun parseBackup(raw:String):List<RecordEntity> {
+ val root=JSONObject(raw)
+ require(root.optString("format")=="catatan-harian-backup") { "Format backup tidak dikenal" }
+ val array=root.getJSONArray("records")
+ return (0 until array.length()).map { i ->
+  val o=array.getJSONObject(i)
+  RecordEntity(type=o.getString("type"),title=o.getString("title"),note=o.optString("note"),amount=o.optLong("amount"),km=o.optDouble("km"),liters=o.optDouble("liters"),start=o.optString("start"),end=o.optString("end"),dayKey=o.getString("dayKey"),createdAt=o.optLong("createdAt",System.currentTimeMillis()))
+ }
+}
